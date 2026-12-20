@@ -6,12 +6,15 @@ namespace Cartwright\ImapMcp\Tests\Support;
 
 use Cartwright\ImapMcp\Mail\Deadline;
 use Cartwright\ImapMcp\Mail\FolderInfo;
+use Cartwright\ImapMcp\Mail\FolderUsage;
 use Cartwright\ImapMcp\Mail\Mailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mail\MessageDetail;
 use Cartwright\ImapMcp\Mail\MessageSummary;
+use Cartwright\ImapMcp\Mail\Quota;
 use Cartwright\ImapMcp\Mail\SearchCriteria;
 use Cartwright\ImapMcp\Mail\SearchResult;
+use Closure;
 
 /**
  * In-memory Mailbox for tool tests (Mail/ is swappable for a mock, SPEC.md 4).
@@ -98,6 +101,36 @@ final class FakeMailbox implements Mailbox
         $this->appended[] = compact('folder', 'message', 'messageId');
 
         return $this->nextUid;
+    }
+
+    /** @var array<string, FolderUsage|MailException> folder => usage or the error to throw; missing = not found */
+    public array $usage = [];
+    public ?Quota $quota = null;
+    /** @var list<string> */
+    public array $usageCalls = [];
+    /** @var (Closure(string): void)|null runs on each usage() call, e.g. to move a test clock forward */
+    public ?Closure $onUsage = null;
+
+    public function usage(string $folder, Deadline $deadline): FolderUsage
+    {
+        $this->fail();
+        $this->usageCalls[] = $folder;
+        if ($this->onUsage !== null) {
+            ($this->onUsage)($folder);
+        }
+        $usage = $this->usage[$folder] ?? throw MailException::folderNotFound($folder);
+        if ($usage instanceof MailException) {
+            throw $usage;
+        }
+
+        return $usage;
+    }
+
+    public function quota(): ?Quota
+    {
+        $this->fail();
+
+        return $this->quota;
     }
 
     public function close(): void
