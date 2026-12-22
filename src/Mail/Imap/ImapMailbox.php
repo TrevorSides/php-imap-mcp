@@ -70,11 +70,17 @@ final class ImapMailbox implements Mailbox
     /** @var array{name: string, writable: bool, uidValidity: int}|null */
     private ?array $selected = null;
 
+    /**
+     * @param list<string> $ignoredCapabilities only tests set this, to run the fallbacks for servers without an
+     *                                          extension (e.g. MOVE, which Courier-IMAP lacks) on a server that has
+     *                                          it; never configurable
+     */
     public function __construct(
         private readonly Account $account,
         private readonly int $timeoutSec = 10,
         /** Only tests against a self-signed test server turn this off; never configurable. */
         private readonly bool $verifyCertificate = true,
+        private readonly array $ignoredCapabilities = [],
     ) {
     }
 
@@ -83,7 +89,7 @@ final class ImapMailbox implements Mailbox
         $this->connection();
     }
 
-    public function listFolders(): array
+    public function listFolders(bool $counts = true): array
     {
         $imap = $this->connection();
         $list = $this->call(static fn () => $imap->folders('', '*')->validatedData());
@@ -107,7 +113,7 @@ final class ImapMailbox implements Mailbox
             $selectable = !in_array('\\noselect', $flags, true) && !in_array('\\nonexistent', $flags, true);
             $total = null;
             $unread = null;
-            if ($selectable) {
+            if ($selectable && $counts) {
                 try {
                     $status = $imap->folderStatus($raw, ['MESSAGES', 'UNSEEN'])->validatedData();
                     if (is_array($status)) {
@@ -586,8 +592,10 @@ final class ImapMailbox implements Mailbox
             }
             $this->capabilities = $atoms;
         }
+        $name = strtoupper($name);
 
-        return in_array(strtoupper($name), $this->capabilities, true);
+        return in_array($name, $this->capabilities, true)
+            && !in_array($name, array_map('strtoupper', $this->ignoredCapabilities), true);
     }
 
     /**

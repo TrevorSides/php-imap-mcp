@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cartwright\ImapMcp\Tools;
 
+use Cartwright\ImapMcp\Mail\FolderInfo;
 use Cartwright\ImapMcp\Mail\Mailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mail\UidSet;
@@ -58,6 +59,7 @@ final class MoveEmailTool implements Tool
                         'items' => ['type' => 'integer', 'minimum' => 1, 'maximum' => UidSet::MAX_UID],
                         'minItems' => 1,
                         'maxItems' => self::MAX_UIDS,
+                        'description' => 'uids of the emails to move, from search_emails for this folder',
                     ],
                     'to_folder' => [
                         'type' => 'string',
@@ -98,26 +100,24 @@ final class MoveEmailTool implements Tool
         }
         $toFolder = $args->folder('to_folder');
 
-        foreach ([$folder, $toFolder] as $name) {
-            if (!$this->policy->isFolderAllowed($name)) {
-                return ToolResult::error(sprintf("Folder '%s' is not allowed by the server policy.", $name));
-            }
-        }
-        if ($folder === $toFolder) {
-            return ToolResult::error('The emails are already in that folder.');
-        }
         try {
-            if ($this->policy->denyMoveToTrash && $this->special->isTrash($toFolder)) {
+            // From here on only the names the server lists: every check below and the move itself use the same one.
+            $from = $this->resolve($folder);
+            $to = $this->resolve($toFolder);
+            if ($from->name === $to->name) {
+                return ToolResult::error('The emails are already in that folder.');
+            }
+            if ($this->policy->denyMoveToTrash && $this->special->isTrash($to)) {
                 return ToolResult::error('Moving emails to the trash folder is turned off by the server policy.');
             }
-            $moved = $this->mailbox->move($folder, $uidValidity, $uids, $toFolder);
+            $moved = $this->mailbox->move($from->name, $uidValidity, $uids, $to->name);
         } catch (MailException $e) {
             return ToolResult::error($e->getMessage());
         }
 
         $structured = [
-            'folder' => $folder,
-            'to_folder' => $toFolder,
+            'folder' => $from->name,
+            'to_folder' => $to->name,
             'requested' => $uids->count(),
             'moved' => $moved,
         ];
@@ -134,5 +134,21 @@ final class MoveEmailTool implements Tool
             'to_folder' => $folder($arguments['to_folder'] ?? null),
             'uids' => is_array($arguments['uids'] ?? null) ? count($arguments['uids']) : null,
         ];
+    }
+
+    /**
+     * The folder as the server lists it. A name outside policy.allowed_folders is reported as not allowed whether
+     * or not it exists, as list_folders does not show those folders either.
+     *
+     * @throws MailException
+     */
+    private function resolve(string $name): FolderInfo
+    {
+        $folder = $this->special->resolve($name);
+        if (!$this->policy->isFolderAllowed($folder->name ?? $name)) {
+            throw MailException::folderNotAllowed($name);
+        }
+
+        return $folder ?? throw MailException::folderNotFound($name);
     }
 }

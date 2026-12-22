@@ -20,6 +20,7 @@ use Cartwright\ImapMcp\Mail\FolderInfo;
 use Cartwright\ImapMcp\Mail\Imap\ImapMailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Policy\ToolPolicy;
+use Cartwright\ImapMcp\Tools\SpecialFolders;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -127,17 +128,20 @@ if ($login === null) {
         if ($drafts === null) {
             $warnings[] = 'no Drafts folder found; set auth.oauth.folders.drafts in config.php';
         }
-        $names = array_map(static fn (FolderInfo $f): string => $f->name, $folders);
         $detectedTrash = array_values(array_map(
             static fn (FolderInfo $f): string => $f->name,
             array_filter($folders, static fn (FolderInfo $f): bool => $f->specialUse === 'trash'),
         ));
         $trash = $detectedTrash;
-        if ($account->trashFolder !== null && !in_array($account->trashFolder, $trash, true)) {
-            $trash[] = $account->trashFolder;
+        $configuredTrash = $account->trashFolder === null
+            ? null
+            : SpecialFolders::find($folders, $account->trashFolder);
+        $configuredName = $configuredTrash->name ?? $account->trashFolder;
+        if ($configuredName !== null && !in_array($configuredName, $trash, true)) {
+            $trash[] = $configuredName;
         }
         printf("  - Trash: %s\n", $trash === [] ? 'NOT FOUND' : implode(', ', $trash));
-        if ($account->trashFolder !== null && !in_array($account->trashFolder, $names, true)) {
+        if ($account->trashFolder !== null && $configuredTrash === null) {
             $warnings[] = 'auth.oauth.folders.trash names a folder that does not exist on the mail server';
         }
         $trashUnprotected = $config->tools->isEnabled('move_email') && $config->policy->denyMoveToTrash

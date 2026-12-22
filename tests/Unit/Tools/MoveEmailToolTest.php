@@ -193,6 +193,123 @@ final class MoveEmailToolTest extends TestCase
         self::assertSame([], $this->mailbox->moves);
     }
 
+    // ---- folder names (IMAP servers ignore the case of INBOX, also as a prefix) ----
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function trashSpellings(): iterable
+    {
+        yield 'as listed' => ['INBOX.Trash'];
+        yield 'lowercase' => ['inbox.Trash'];
+        yield 'mixed case' => ['iNbOx.Trash'];
+    }
+
+    #[DataProvider('trashSpellings')]
+    public function testTheCaseOfInboxDoesNotBypassTheTrashCheck(string $toFolder): void
+    {
+        $this->courierFolders();
+        $this->mailbox->uidValidity[$toFolder] = 300; // the server opens the trash under this name too
+
+        $result = $this->move()->call(['uidvalidity' => 100, 'uids' => [1], 'to_folder' => $toFolder]);
+
+        self::assertTrue($result->isError);
+        self::assertStringContainsString('trash', $result->text);
+        self::assertSame([], $this->mailbox->moves);
+    }
+
+    public function testTheCaseOfInboxInTheTrashSettingDoesNotMatterEither(): void
+    {
+        $this->courierFolders();
+
+        $result = $this->move(null, 'inbox.Papierkorb')
+            ->call(['uidvalidity' => 100, 'uids' => [1], 'to_folder' => 'INBOX.Papierkorb']);
+
+        self::assertTrue($result->isError);
+        self::assertStringContainsString('trash', $result->text);
+        self::assertSame([], $this->mailbox->moves);
+    }
+
+    public function testMoveUsesAndReturnsTheListedNames(): void
+    {
+        $this->courierFolders();
+
+        $result = $this->structured($this->move(new MailPolicy(['INBOX', 'INBOX.Archive']))->call(
+            ['folder' => 'inbox', 'uidvalidity' => 100, 'uids' => [1], 'to_folder' => 'inbox.Archive'],
+        ));
+
+        self::assertSame('INBOX', $result['folder']);
+        self::assertSame('INBOX.Archive', $result['to_folder']);
+        self::assertSame('INBOX', $this->mailbox->moves[0]['folder']);
+        self::assertSame('INBOX.Archive', $this->mailbox->moves[0]['toFolder']);
+    }
+
+    public function testAnExactNameWinsOverOneThatDiffersInTheCaseOfInbox(): void
+    {
+        $upper = new FolderInfo('INBOX.a', '.', null, true);
+        $lower = new FolderInfo('inbox.a', '.', null, true);
+
+        self::assertSame($lower, SpecialFolders::find([$upper, $lower], 'inbox.a'));
+        self::assertSame($upper, SpecialFolders::find([$upper, $lower], 'INBOX.a'));
+        self::assertSame($upper, SpecialFolders::find([$upper, $lower], 'Inbox.a'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}> folder, to_folder, part of the error
+     */
+    public static function refusedFolders(): iterable
+    {
+        yield 'same folder, other case' => ['INBOX', 'inbox', 'already in that folder'];
+        yield 'missing destination' => ['INBOX', 'INBOX.Nowhere', "'INBOX.Nowhere' does not exist"];
+        yield 'missing source' => ['INBOX.Nowhere', 'INBOX.Archive', "'INBOX.Nowhere' does not exist"];
+        yield 'case differs after INBOX' => ['INBOX', 'INBOX.archive', 'does not exist'];
+        yield 'INBOX is only part of the name' => ['INBOX', 'INBOXES', 'does not exist'];
+        yield 'not selectable' => ['INBOX', 'INBOX.Container', 'does not exist'];
+    }
+
+    #[DataProvider('refusedFolders')]
+    public function testMoveRefusesNamesThatAreNotAnotherListedFolder(string $from, string $to, string $error): void
+    {
+        $this->courierFolders();
+        $this->mailbox->folders[] = new FolderInfo('InboxES', '.', null, true);
+        $this->mailbox->uidValidity += [$from => 1, $to => 1]; // only the name check can refuse these
+
+        $result = $this->move()->call(
+            ['folder' => $from, 'uidvalidity' => 100, 'uids' => [1], 'to_folder' => $to],
+        );
+
+        self::assertTrue($result->isError);
+        self::assertStringContainsString($error, $result->text);
+        self::assertSame([], $this->mailbox->moves);
+    }
+
+    public function testAFolderThatIsNotAllowedLooksTheSameWhetherOrNotItExists(): void
+    {
+        $this->courierFolders();
+        $tool = $this->move(new MailPolicy(['INBOX']));
+
+        foreach (['INBOX.Archive', 'inbox.Archive', 'INBOX.Nowhere'] as $name) {
+            $result = $tool->call(['uidvalidity' => 100, 'uids' => [1], 'to_folder' => $name]);
+            self::assertTrue($result->isError);
+            self::assertSame("Folder '$name' is not allowed by the server policy.", $result->text);
+        }
+        self::assertSame([], $this->mailbox->moves);
+    }
+
+    public function testMoveListsTheFoldersOnceWithoutCounts(): void
+    {
+        $this->move()->call(['uidvalidity' => 100, 'uids' => [1], 'to_folder' => 'Archive']);
+
+        self::assertSame([false], $this->mailbox->listCalls, 'one LIST, no STATUS for each folder');
+    }
+
+    public function testEveryInputHasADescription(): void
+    {
+        foreach ($this->move()->definition()['inputSchema']['properties'] as $name => $property) {
+            self::assertNotSame('', $property['description'] ?? '', $name);
+        }
+    }
+
     public function testMoveIsNotDestructiveAndAuditsOnlyCounts(): void
     {
         $tool = $this->move();
@@ -213,6 +330,21 @@ final class MoveEmailToolTest extends TestCase
     }
 
     // ---- helpers ----
+
+    /**
+     * Folders as on Courier-IMAP (XServer): everything under "INBOX.", and an extra trash with an unusual name.
+     */
+    private function courierFolders(): void
+    {
+        $this->mailbox->uidValidity = ['INBOX' => 100, 'INBOX.Archive' => 200, 'INBOX.Papierkorb' => 400];
+        $this->mailbox->folders = [
+            new FolderInfo('INBOX', '.', 'inbox', true, 3, 1),
+            new FolderInfo('INBOX.Archive', '.', 'archive', true, 0, 0),
+            new FolderInfo('INBOX.Trash', '.', 'trash', true, 0, 0),
+            new FolderInfo('INBOX.Papierkorb', '.', null, true, 0, 0),
+            new FolderInfo('INBOX.Container', '.', null, false, null, null),
+        ];
+    }
 
     private function move(?MailPolicy $policy = null, ?string $trashFolder = null): MoveEmailTool
     {

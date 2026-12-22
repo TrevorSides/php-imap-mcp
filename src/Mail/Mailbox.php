@@ -20,9 +20,12 @@ interface Mailbox
     public function checkLogin(): void;
 
     /**
+     * @param bool $counts false leaves out the message counts, which take one STATUS per folder: use it when only
+     *                     the names and the special use matter
+     *
      * @return list<FolderInfo>
      */
-    public function listFolders(): array;
+    public function listFolders(bool $counts = true): array;
 
     /**
      * Matching UIDs in ascending order, with the folder's UIDVALIDITY.

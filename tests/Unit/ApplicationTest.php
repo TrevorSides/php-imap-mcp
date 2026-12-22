@@ -10,6 +10,7 @@ use Cartwright\ImapMcp\Auth\Lockout;
 use Cartwright\ImapMcp\Config\Config;
 use Cartwright\ImapMcp\Http\Request;
 use Cartwright\ImapMcp\Http\Response;
+use Cartwright\ImapMcp\Mail\FolderInfo;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mcp\Server;
 use Cartwright\ImapMcp\Policy\ToolPolicy;
@@ -143,6 +144,10 @@ final class ApplicationTest extends TestCase
         self::assertSame([], $this->mailbox->moves);
 
         $this->mailbox->uidValidity['Archive'] = 200;
+        $this->mailbox->folders = [
+            new FolderInfo('INBOX', '.', 'inbox', true),
+            new FolderInfo('Archive', '.', 'archive', true),
+        ];
         $this->mailbox->summaries['INBOX'][7] = MailFixtures::summary(7, 'subject', 'snippet');
         $app = $this->app(TestConfig::config(['tools' => ['move_email' => true]]));
 
