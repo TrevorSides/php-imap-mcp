@@ -235,9 +235,11 @@ MVPのツールは読み取り3つと下書き保存1つ。フラグ操作や移
 - 初期は無効（`tools.move_email` が `false`）。有効にしたときだけ `tools/list` に現れる
 - `uidvalidity` は必須。`search_emails` が返した値を渡し、フォルダの UIDVALIDITY が変わっていたら何も移さずにエラーにして、再検索を促す（`get_email` と違い省略できない。古い UID で別のメールを動かさないため）
 - 移すのは `uids` に並べた UID だけ（1〜500件。重複は除く）。`*` や範囲の指定は受け付けない。移す前に `UID SEARCH UID` で今もあるものを確かめ、ないものは数えずに飛ばす。応答の `requested` は指定した件数、`moved` は実際に移した件数
-- 移動先（`to_folder`）が存在しなければエラーにする（フォルダは作らない）。移動元と同じフォルダならエラーにする
+- `folder` と `to_folder` は、`LIST` が返すフォルダ名に照合してから使う。完全に一致する名前を優先し、なければ先頭の `INBOX` の大文字と小文字の違いだけを無視して照合する（IMAP サーバーは `INBOX` の大文字と小文字を区別しないため、`inbox.Trash` は `INBOX.Trash` を指す）。どのフォルダにも一致しない名前と、選択できないフォルダ（`\Noselect`）はエラーにする（フォルダは作らない）
+- 以降の判定（許可したフォルダ、同じフォルダ、ゴミ箱）と移動には、受け取った文字列ではなく、照合で得た名前を使う。応答の `folder` と `to_folder` もその名前にする。移動元と移動先が同じフォルダならエラーにする
 - `policy.allowed_folders` は、移動元と移動先の両方に適用する
-- ゴミ箱への移動: `policy.deny_move_to_trash` が `true`（初期値）のあいだは、移動先がゴミ箱なら拒否する。ゴミ箱とみなすのは、(1) `auth.oauth.folders.trash` に設定したフォルダ、(2) SPECIAL-USE の `\Trash` が付いたフォルダ、(3) 特殊用途のフラグがないフォルダのうち、名前（Trash、ゴミ箱、Deleted Items など）からゴミ箱と推定したもの（「共通ルール」の推定と同じ）。設定は検出を置き換えず、検出に加える（設定を誤っても、本当のゴミ箱への移動が許されないようにする）。Courier-IMAP（XServer）は SPECIAL-USE に対応していないので、ゴミ箱の名前から推定できない場合は `auth.oauth.folders.trash` を設定する。`bin/check-config.php --login` は、ゴミ箱とみなすフォルダを表示し、`move_email` が有効なのにゴミ箱が見つからないとき、設定したゴミ箱が存在しないときに警告する
+- ゴミ箱への移動: `policy.deny_move_to_trash` が `true`（初期値）のあいだは、移動先がゴミ箱なら拒否する。ゴミ箱とみなすのは、(1) `auth.oauth.folders.trash` に設定したフォルダ（照合のしかたは `to_folder` と同じ）、(2) SPECIAL-USE の `\Trash` が付いたフォルダ、(3) 特殊用途のフラグがないフォルダのうち、名前（Trash、ゴミ箱、Deleted Items など）からゴミ箱と推定したもの（「共通ルール」の推定と同じ）。設定は検出を置き換えず、検出に加える（設定を誤っても、本当のゴミ箱への移動が許されないようにする）。Courier-IMAP（XServer）は SPECIAL-USE に対応していないので、ゴミ箱の名前から推定できない場合は `auth.oauth.folders.trash` を設定する。`bin/check-config.php --login` は、ゴミ箱とみなすフォルダを表示し、`move_email` が有効なのにゴミ箱が見つからないとき、設定したゴミ箱が存在しないときに警告する
+- フォルダ名の照合とゴミ箱の判定は、1回の `LIST` だけで行う。フォルダごとの `STATUS` は実行しない（フォルダの多いメールボックスで、時間予算を使い切らないため）
 - IMAP の操作: MOVE（RFC 6851）があれば `UID MOVE`。なければ `UID COPY` の後、移したメールに `UID STORE +FLAGS.SILENT (\Deleted)` を付けて消去する。消去は、UIDPLUS（RFC 4315）があれば `UID EXPUNGE` で指定した UID だけにする。UIDPLUS がなければ `EXPUNGE` を使うしかなく、これはフォルダの中で `\Deleted` が付いたメールをすべて消すため、移動元に他の `\Deleted` のメールがあるときは、何も変えずにエラーにする（他のメールソフトが削除の印だけを付けたメールを、巻き込んで消さないため）
 - 限界（UIDPLUS がないサーバー）: `\Deleted` の確認から `EXPUNGE` までのあいだに、別のメールソフトが移動元のメールに `\Deleted` を付けると、そのメールも消える。確認と消去を1つの操作にする方法が IMAP にないため、この短い間の競合は防げない
 - 限界（MOVE がないサーバー）: `UID COPY` の後で `UID STORE` か消去が失敗すると、メールは移動元と移動先の両方に残る（失われはしない）。エラーで返すので、AI か利用者が確かめる
@@ -530,8 +532,8 @@ return [
 - [ ] 指定した UID だけが移り、存在しない UID は数えずに飛ばされる（`requested` と `moved`）
 - [ ] UIDVALIDITY が違うと、何も移さずにエラーになる
 - [ ] 存在しない移動先、移動元と同じフォルダ、`policy.allowed_folders` の外のフォルダは拒否される
-- [ ] `policy.deny_move_to_trash` が `true` のとき、`\Trash` のフォルダ、名前から推定したゴミ箱、`auth.oauth.folders.trash` に設定したフォルダのどれへの移動も拒否される
-- [ ] MOVE がないサーバーでも移動でき、UIDPLUS もないサーバーでは、移動元に他の `\Deleted` のメールがあると何も変えずに拒否される（他のメールは消えない）
+- [ ] `policy.deny_move_to_trash` が `true` のとき、`\Trash` のフォルダ、名前から推定したゴミ箱、`auth.oauth.folders.trash` に設定したフォルダのどれへの移動も拒否される。`INBOX` の大文字と小文字を変えた名前（`inbox.Trash` など）でも拒否される
+- [ ] MOVE がないサーバーでも移動でき、UIDPLUS もないサーバーでは、移動元に他の `\Deleted` のメールがあると何も変えずに拒否される（他のメールは消えない）。`UID MOVE`、`UID COPY` と `UID EXPUNGE`、`UID COPY` と `EXPUNGE` の3つの経路を、結合テストで1つずつ確かめる
 - [ ] Courier-IMAP と Dovecot の両方で結合テストが通る
 - [ ] 監査ログに UID の値、件名、本文が残らない
 
