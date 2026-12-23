@@ -44,11 +44,19 @@ final class FakeMailbox implements Mailbox
         $this->fail();
     }
 
-    public function listFolders(): array
+    /** @var list<bool> whether each listFolders() call asked for the counts (one STATUS per folder on a server) */
+    public array $listCalls = [];
+
+    public function listFolders(bool $counts = true): array
     {
         $this->fail();
+        $this->listCalls[] = $counts;
 
-        return $this->folders;
+        return $counts ? $this->folders : array_map(
+            static fn (FolderInfo $f): FolderInfo
+                => new FolderInfo($f->name, $f->delimiter, $f->specialUse, $f->selectable),
+            $this->folders,
+        );
     }
 
     public function search(string $folder, SearchCriteria $criteria): SearchResult

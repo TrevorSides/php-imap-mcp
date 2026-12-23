@@ -38,8 +38,6 @@ final class MailboxUsageTool implements Tool
 
     public function definition(): array
     {
-        $count = ['type' => ['integer', 'null']];
-
         return [
             'title' => 'Mailbox storage usage',
             'description' => 'Shows how full the mailbox is (quota used and limit, when the mail server reports them) '
@@ -81,7 +79,7 @@ final class MailboxUsageTool implements Tool
                                     'type' => ['string', 'null'],
                                     'enum' => [...FolderInfo::SPECIAL_USES, null],
                                 ],
-                                'messages' => $count,
+                                'messages' => ['type' => ['integer', 'null'], 'description' => 'null: not counted'],
                                 'bytes' => ['type' => ['integer', 'null'], 'description' => 'null: not measured'],
                             ],
                             'required' => ['name', 'special_use', 'messages', 'bytes'],
@@ -108,7 +106,8 @@ final class MailboxUsageTool implements Tool
         try {
             $quota = $this->mailbox->quota();
             $folders = [];
-            foreach ($this->mailbox->listFolders() as $info) {
+            // Names only: the counts would take one more STATUS per folder, without watching the deadline.
+            foreach ($this->mailbox->listFolders(false) as $info) {
                 $wanted = $only === null || $only === $info->name;
                 if ($wanted && $info->selectable && $this->policy->isFolderAllowed($info->name)) {
                     $folders[] = $info;
@@ -194,7 +193,7 @@ final class MailboxUsageTool implements Tool
             $skipped[] = [
                 'name' => $info->name,
                 'special_use' => $info->specialUse,
-                'messages' => $usage->messages ?? $info->total,
+                'messages' => $usage?->messages, // known when the size was cut short part-way
                 'bytes' => null,
             ];
         }

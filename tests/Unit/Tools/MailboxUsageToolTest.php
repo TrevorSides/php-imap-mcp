@@ -60,6 +60,7 @@ final class MailboxUsageToolTest extends TestCase
         self::assertFalse($result['partial']);
         self::assertSame([], $result['not_measured']);
         self::assertNotContains('Container', $this->mailbox->usageCalls, 'a \Noselect folder is not measured');
+        self::assertSame([false], $this->mailbox->listCalls, 'one LIST, no STATUS for each folder');
     }
 
     public function testQuotaIsNullWhenTheServerReportsNone(): void
@@ -69,6 +70,7 @@ final class MailboxUsageToolTest extends TestCase
         self::assertNull($result['quota']);
         self::assertSame(['INBOX'], array_column($result['folders'], 'name'));
         self::assertSame(['INBOX'], $this->mailbox->usageCalls);
+        self::assertSame([false], $this->mailbox->listCalls, 'one LIST, no STATUS for each folder');
         self::assertFalse($result['partial']);
     }
 
@@ -86,9 +88,9 @@ final class MailboxUsageToolTest extends TestCase
         self::assertSame(['Trash', '日本語フォルダ'], $result['not_measured']);
         self::assertSame(['Archive', 'INBOX', 'Trash', '日本語フォルダ'], array_column($result['folders'], 'name'));
         self::assertSame(
-            ['name' => 'Trash', 'special_use' => 'trash', 'messages' => 4, 'bytes' => null],
+            ['name' => 'Trash', 'special_use' => 'trash', 'messages' => null, 'bytes' => null],
             $result['folders'][2],
-            'a folder that was not measured keeps the count from the folder list',
+            'a folder that was not measured has no count: the folder list is read without counts',
         );
         self::assertSame(95000, $result['measured_bytes']);
     }

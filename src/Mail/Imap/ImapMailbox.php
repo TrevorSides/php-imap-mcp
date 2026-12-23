@@ -93,7 +93,7 @@ final class ImapMailbox implements Mailbox
         $this->connection();
     }
 
-    public function listFolders(): array
+    public function listFolders(bool $counts = true): array
     {
         $imap = $this->connection();
         $list = $this->call(static fn () => $imap->folders('', '*')->validatedData());
@@ -117,7 +117,7 @@ final class ImapMailbox implements Mailbox
             $selectable = !in_array('\\noselect', $flags, true) && !in_array('\\nonexistent', $flags, true);
             $total = null;
             $unread = null;
-            if ($selectable) {
+            if ($selectable && $counts) {
                 try {
                     $status = $imap->folderStatus($raw, ['MESSAGES', 'UNSEEN'])->validatedData();
                     if (is_array($status)) {

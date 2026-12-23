@@ -6,6 +6,7 @@ namespace Cartwright\ImapMcp\Tests\Integration;
 
 use Cartwright\ImapMcp\Auth\Account;
 use Cartwright\ImapMcp\Mail\Deadline;
+use Cartwright\ImapMcp\Mail\FolderInfo;
 use Cartwright\ImapMcp\Mail\Imap\ImapMailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Policy\MailPolicy;
@@ -141,6 +142,20 @@ final class MailboxUsageTest extends TestCase
         }
     }
 
+    public function testListsTheFoldersWithoutCounts(): void
+    {
+        $strip = static fn (FolderInfo $f): array => [$f->name, $f->delimiter, $f->specialUse, $f->selectable];
+        $with = $this->mailbox()->listFolders();
+        $without = $this->mailbox()->listFolders(false);
+
+        self::assertSame(array_map($strip, $with), array_map($strip, $without));
+        self::assertSame(count(self::FIXTURES), array_column($with, 'total', 'name')[$this->full] ?? null);
+        foreach ($without as $folder) {
+            self::assertNull($folder->total);
+            self::assertNull($folder->unread);
+        }
+    }
+
     public function testTheToolMeasuresTheAllowedFolders(): void
     {
         foreach ([[], self::WITHOUT] as $without) {
@@ -179,6 +194,7 @@ final class MailboxUsageTest extends TestCase
         self::assertEqualsCanonicalizing([$this->full, $this->empty], $structured['not_measured']);
         foreach ($structured['folders'] as $folder) {
             self::assertNull($folder['bytes']);
+            self::assertNull($folder['messages']);
         }
     }
 
