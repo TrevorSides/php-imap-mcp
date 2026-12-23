@@ -54,7 +54,7 @@ PHP 8.1以上の共用サーバーで、PHP拡張のimapに依存せず動くこ
 | 項目 | 前提 |
 | --- | --- |
 | サーバー | XServer レンタルサーバー（共用）。Apache＋PHP、`.htaccess` 利用可 |
-| IIS（コミュニティ保守） | Windows の IIS（URL Rewrite モジュール）＋PHP（FastCGI）でも動かせるようにする。`contrib/iis/web.config` と [deploy-iis.md](deploy-iis.md) はコミュニティが保守し、CI では試験しない（「10. 配布・インストール・OSS運営」） |
+| IIS（コミュニティ保守、0.3） | Windows の IIS（URL Rewrite モジュール）＋PHP（FastCGI）でも動かせるようにする。`contrib/iis/web.config` と [deploy-iis.md](deploy-iis.md) はコミュニティが保守し、CI では試験しない（「10. 配布・インストール・OSS運営」） |
 | PHP | 8.1以上（開発は8.3で、CIは8.1〜8.4）。ext-imapは使わない（8.4で本体から削除済み）。必要な拡張は openssl、mbstring、iconv、json、sodium（OAuthのトークンの封） |
 | IMAP | `svXXXXX.xserver.jp:993`（SSL/TLS） |
 | SMTP | 使わない（送信は手元のメーラーで行う） |
@@ -464,7 +464,7 @@ return [
 5. `public/index.php` と `public/.htaccess` を `~/example.com/public_html/mcp/` に配置する。サイト直下の `.htaccess` に、認可サーバーのメタデータ（`/.well-known/oauth-authorization-server/mcp` など）を `mcp/index.php` へ渡す1行を足す
 6. claude.aiのカスタムコネクタにURLを登録し、詳細設定にクライアントIDとシークレットを入力する。接続するとログイン画面が開くので、メールアドレスとパスワードでログインする
 
-**IIS（Windows）での配置（コミュニティによる保守）**
+**IIS（Windows）での配置（コミュニティによる保守、v0.3）**
 
 Windows の共用サーバー（IIS と FastCGI の PHP）でも動かせるよう、`public/.htaccess` と同じ働きの `contrib/iis/web.config` と、英語の手順書 [deploy-iis.md](deploy-iis.md) を置く。メンテナーは IIS の環境を持たず、CI でも試験しないため、コミュニティによる保守とする。動かないときの報告と修正は issue とプルリクエストで受け付ける。
 
