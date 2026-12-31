@@ -19,7 +19,7 @@
 | ツール | 内容 |
 | --- | --- |
 | `list_folders` | フォルダの一覧。特殊用途（受信、送信済み、下書きなど）、総数、未読数つき |
-| `search_emails` | 1つのフォルダを、差出人、宛先、件名、本文、日付、未読で検索する。新しい順で、本文の冒頭つき |
+| `search_emails` | 1つのフォルダを、差出人、宛先、件名、本文、日付、未読、大きさ（`larger_than_kb`。容量を使っているメールを探す）で検索する。新しい順で、本文の冒頭つき |
 | `get_email` | 1通のメール。ヘッダー、テキストにした本文（HTML は変換）、添付ファイルの名前と大きさ（中身は返さない）。指定しない限り既読にしない |
 | `save_draft` | テキストの下書きを下書きフォルダに保存する。返信では `In-Reply-To` と `References` を付け、スレッドにつながるようにする。`quote: "full"` で、本文の下に元のメールを引用する |
 | `mailbox_usage` | メールボックスの容量の使用量と上限（サーバーが QUOTA に対応している場合）と、フォルダごとの件数とサイズ（大きい順）。メールの中身は読まない。時間予算（`runtime.request_budget_sec`）が足りなくなると、測った分だけを `partial: true` と測らなかったフォルダの名前つきで返す |
@@ -45,7 +45,7 @@ Claude（Web、デスクトップ、スマホ）
 ## 動作環境
 
 - PHP 8.1 以上と、`iconv`、`json`、`mbstring`、`openssl`、`sodium` の拡張
-- `.htaccess` と `mod_rewrite` が使える Apache。HTTPS で公開すること
+- `.htaccess` と `mod_rewrite` が使える Apache。HTTPS で公開すること（Windows の IIS については、コミュニティが保守する [IIS の手順書](docs/deploy-iis.md)（英語）を参照）
 - TLS で接続できる IMAP サーバー（993番ポート、または STARTTLS）
 - 導入に使う SSH と Composer
 
@@ -71,7 +71,7 @@ Claude（Web、デスクトップ、スマホ）
    php bin/generate-client-secret.php  # ハッシュを auth.oauth.clients[].secret_hash に。シークレットは claude.ai に入力するので控えておく
    ```
 
-   `config.php` では、少なくとも `auth.oauth.resource`（MCP の URL。例: `https://example.com/mcp/`）、`auth.oauth.imap.host`（例: `imap.example.com`）、`auth.oauth.allowed_email_domains` を書き換えます。知らないキーや安全でない値は拒否されるので、綴りの誤りで制限が黙って外れることはありません。
+   `config.php` では、少なくとも `auth.oauth.resource`（MCP の URL。例: `https://example.com/mcp/`）、`auth.oauth.imap.host`（例: `imap.example.com`）、`auth.oauth.allowed_email_domains` を書き換えます。知らないキーや安全でない値は拒否されるので、綴りの誤りで制限が黙って外れることはありません。ログイン画面と、返信で引用するときの引用ヘッダー行は、初期は日本語です。英語にするには `runtime.language` を `en` にします。
 
 3. **設定と IMAP のログインを確かめる**（パスワードを尋ねられます。保存はしません）。
 

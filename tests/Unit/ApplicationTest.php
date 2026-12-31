@@ -188,6 +188,32 @@ final class ApplicationTest extends TestCase
         self::assertSame([], $this->dir->glob('var/lockout/*.json'), 'a bad token does not count towards a lockout');
     }
 
+    public function testRuntimeLanguageSetsTheQuoteHeaderOfSaveDraft(): void
+    {
+        $this->mailbox->folders = [
+            new FolderInfo('INBOX', '.', 'inbox', true),
+            new FolderInfo('Drafts', '.', 'drafts', true),
+        ];
+        $this->mailbox->uidValidity['Drafts'] = 300;
+        $this->mailbox->details['INBOX'][7] = MailFixtures::detail(7, 'See you.');
+        $arguments = ['in_reply_to_uid' => 7, 'quote' => 'full', 'body' => 'OK'];
+
+        $this->app()->handle($this->toolCall('save_draft', $arguments));
+        $this->app(TestConfig::config(['runtime' => ['language' => 'en']]))
+            ->handle($this->toolCall('save_draft', $arguments));
+
+        self::assertCount(2, $this->mailbox->appended);
+        $bodies = array_map(
+            static fn (array $a): string => quoted_printable_decode(explode("\r\n\r\n", $a['message'], 2)[1]),
+            $this->mailbox->appended,
+        );
+        self::assertStringContainsString("2026年11月9日(月) 10:15 佐藤 花子 <hanako@example.com>:\r\n", $bodies[0]);
+        self::assertStringContainsString(
+            "On Mon, Nov 9, 2026 at 10:15 AM 佐藤 花子 <hanako@example.com> wrote:\r\n",
+            $bodies[1],
+        );
+    }
+
     private function app(?Config $config = null): Application
     {
         $config ??= TestConfig::config();
