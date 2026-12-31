@@ -133,7 +133,7 @@ curl -si "$u/mcp/web.config" | head -1
 curl -si "$u/mcp/index.php" | head -1
 ```
 
-Open `https://example.com/mcp/authorize` in a browser (from any address, for example a phone on mobile data). It should show the login page's error page ("ログインを続けられません"; the login page is in Japanese), which shows that the login page is outside the IP restriction.
+Open `https://example.com/mcp/authorize` in a browser (from any address, for example a phone on mobile data). It should show the login page's error page ("ログインを続けられません", or "Sign-in cannot continue" with `runtime.language: 'en'`), which shows that the login page is outside the IP restriction.
 
 When you are done, remove your address from `auth.allowed_ips` and check that the MCP endpoint now answers 403 from your address:
 
