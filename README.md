@@ -17,10 +17,11 @@ A remote [MCP](https://modelcontextprotocol.io/) server in plain PHP that lets C
 | Tool | What it does |
 | --- | --- |
 | `list_folders` | Folders with their special use (inbox, sent, drafts…), total and unread counts |
-| `search_emails` | Searches one folder by sender, recipient, subject, text, date or unread state; newest first, with a short preview |
+| `search_emails` | Searches one folder by sender, recipient, subject, text, date, unread state or size (`larger_than_kb`, to find what takes space); newest first, with a short preview |
 | `get_email` | One message: headers, the body as text (HTML converted), attachment names and sizes (not their contents). Does not mark it as read unless asked |
 | `save_draft` | Saves a plain-text draft to the Drafts folder. For a reply, sets `In-Reply-To` and `References` so it stays in the thread, and with `quote: "full"` quotes the original below the body |
 | `move_email` | Off by default. Moves the listed messages (by UID, from a search) to another folder. Never to the trash folder while `policy.deny_move_to_trash` is on (the default) |
+| `mailbox_usage` | How full the mailbox is (quota used and limit, when the server supports QUOTA) and the message count and size of each folder, largest first. Never reads message contents. If the time budget (`runtime.request_budget_sec`) runs low, it returns what it measured with `partial: true` and the folders it did not measure |
 
 Each tool can be turned off in the configuration, `move_email` has to be turned on, and `policy.allowed_folders` limits which folders can be read or moved to.
 
@@ -45,7 +46,7 @@ your-domain/mcp/   ── PHP, one request at a time ──▶  IMAP server (TLS
 ## Requirements
 
 - PHP 8.1 or later with the `iconv`, `json`, `mbstring`, `openssl` and `sodium` extensions
-- Apache with `.htaccess` and `mod_rewrite`, served over HTTPS
+- Apache with `.htaccess` and `mod_rewrite`, served over HTTPS (for IIS on Windows, see the community-maintained [IIS guide](docs/deploy-iis.md))
 - An IMAP server that accepts TLS (port 993, or STARTTLS)
 - SSH access and Composer to install it
 
@@ -71,7 +72,7 @@ A detailed, step-by-step [deployment guide](docs/deploy-xserver.md) is available
    php bin/generate-client-secret.php  # hash → auth.oauth.clients[].secret_hash; keep the secret for claude.ai
    ```
 
-   In `config.php`, set at least `auth.oauth.resource` (the MCP URL, for example `https://example.com/mcp/`), `auth.oauth.imap.host` (for example `imap.example.com`) and `auth.oauth.allowed_email_domains`. Unknown keys and unsafe values are rejected, so a typo cannot silently turn a restriction off.
+   In `config.php`, set at least `auth.oauth.resource` (the MCP URL, for example `https://example.com/mcp/`), `auth.oauth.imap.host` (for example `imap.example.com`) and `auth.oauth.allowed_email_domains`. Unknown keys and unsafe values are rejected, so a typo cannot silently turn a restriction off. The login page and the header line above a quoted reply are in Japanese by default; set `runtime.language` to `en` for English.
 
 3. **Check the configuration and the IMAP login** (the password is asked for and not stored):
 
@@ -106,7 +107,7 @@ Read this before connecting a real mailbox. To report a vulnerability, see [SECU
 - Mail passwords are not stored on the server. They are sealed in tokens with the server's key (libsodium). An attacker needs both the key and a token to recover a password.
 - The login page accepts only the mail domains you list, and repeated failed logins lock out the IP address and the mail address for a while.
 - The MCP endpoint is limited to the allowed IP ranges and checks the `Origin` header. IMAP is always TLS with certificate verification.
-- The audit log records each tool call (time, account, tool, a summary of the arguments, result, duration). It never records passwords, tokens or message bodies. For drafts it records recipients, subject and body length (and, when quoting, the method and the quote length). For moves it records the two folder names and how many messages were asked for and moved.
+- The audit log records each tool call (time, account, tool, a summary of the arguments, result, duration). It never records passwords, tokens or message bodies. For drafts it records recipients, subject and body length (and, when quoting, the method and the quote length). For moves it records the two folder names and how many messages were asked for and moved. For `mailbox_usage` it records only the folder asked for and how many folders were listed and not measured, not the sizes.
 - Sign-ins can be revoked one by one with `php bin/revoke-grant.php <grant>`, or all at once by replacing the key.
 
 ## Status

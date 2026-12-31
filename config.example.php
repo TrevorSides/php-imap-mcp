@@ -60,6 +60,7 @@ return [
         'save_draft' => true,
         'set_flags' => false,
         'move_email' => false, // moves listed emails between folders (SPEC.md 6); see policy.deny_move_to_trash
+        'mailbox_usage' => true, // read-only: quota and size of each folder (SPEC.md 6)
     ],
     'policy' => [
         'allowed_folders' => [],
@@ -73,5 +74,7 @@ return [
         'request_budget_sec' => 25,
         'storage_dir' => __DIR__ . '/var', // audit log, lockout, used OAuth codes; outside public_html
         'log_level' => 'info',
+        // Language of the login page and of the header line of quoted replies: 'ja' or 'en'.
+        'language' => 'ja',
     ],
 ];

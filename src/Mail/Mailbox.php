@@ -59,6 +59,17 @@ interface Mailbox
     public function appendDraft(string $folder, string $message, string $messageId): ?int;
 
     /**
+     * Message count and total size of one folder (SPEC.md 6, mailbox_usage). Leaves the size out (null) rather
+     * than run past the deadline.
+     */
+    public function usage(string $folder, Deadline $deadline): FolderUsage;
+
+    /**
+     * The account's storage quota, or null when the server does not report one (no QUOTA extension, no limit).
+     */
+    public function quota(): ?Quota;
+
+    /**
      * Moves exactly these messages to another folder (IMAP MOVE, or COPY and a UID EXPUNGE of only these UIDs).
      * Refuses rather than expunge other messages that happen to be marked \Deleted.
      *

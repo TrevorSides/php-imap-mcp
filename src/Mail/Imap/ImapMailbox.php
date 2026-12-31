@@ -8,10 +8,12 @@ use Cartwright\ImapMcp\Auth\Account;
 use Cartwright\ImapMcp\Mail\AttachmentInfo;
 use Cartwright\ImapMcp\Mail\Deadline;
 use Cartwright\ImapMcp\Mail\FolderInfo;
+use Cartwright\ImapMcp\Mail\FolderUsage;
 use Cartwright\ImapMcp\Mail\Mailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mail\MessageDetail;
 use Cartwright\ImapMcp\Mail\MessageSummary;
+use Cartwright\ImapMcp\Mail\Quota;
 use Cartwright\ImapMcp\Mail\Mime\BodyPart;
 use Cartwright\ImapMcp\Mail\Mime\Charset;
 use Cartwright\ImapMcp\Mail\Mime\HeaderBlock;
@@ -64,16 +66,19 @@ final class ImapMailbox implements Mailbox
         'archive' => 'archive', 'archives' => 'archive', 'アーカイブ' => 'archive',
     ];
 
+    /** Messages per FETCH when adding up a folder's size, so the deadline is checked between batches. */
+    private const USAGE_BATCH = 5000;
+
     private ?ImapProtocol $imap = null;
     /** @var list<string>|null uppercase CAPABILITY atoms, read once per connection */
     private ?array $capabilities = null;
-    /** @var array{name: string, writable: bool, uidValidity: int}|null */
+    /** @var array{name: string, writable: bool, uidValidity: int, exists: int}|null */
     private ?array $selected = null;
 
     /**
      * @param list<string> $ignoredCapabilities only tests set this, to run the fallbacks for servers without an
-     *                                          extension (e.g. MOVE, which Courier-IMAP lacks) on a server that has
-     *                                          it; never configurable
+     *                                          extension (e.g. MOVE or STATUS=SIZE, which Courier-IMAP lacks)
+     *                                          on a server that has it; never configurable
      */
     public function __construct(
         private readonly Account $account,
@@ -170,6 +175,9 @@ final class ImapMailbox implements Mailbox
         }
         if ($criteria->unreadOnly) {
             $params[] = 'UNSEEN';
+        }
+        if ($criteria->largerThan !== null) {
+            array_push($params, 'LARGER', (string) $criteria->largerThan);
         }
         if ($params === []) {
             $params[] = 'ALL';
@@ -345,6 +353,96 @@ final class ImapMailbox implements Mailbox
         return $uids === [] ? null : max($uids);
     }
 
+    public function usage(string $folder, Deadline $deadline): FolderUsage
+    {
+        if ($this->hasCapability('STATUS=SIZE')) {
+            // RFC 8438: the count and the size in one round trip.
+            $status = $this->statusOf(self::encodeName($folder), ['MESSAGES', 'SIZE']);
+            if ($status === null) {
+                throw MailException::folderNotFound($folder);
+            }
+            if (isset($status['SIZE'])) {
+                return new FolderUsage($folder, $status['MESSAGES'] ?? 0, $status['SIZE']);
+            }
+        }
+        // Without STATUS=SIZE (Courier-IMAP), or when the server did not send SIZE: add up RFC822.SIZE, read-only
+        // (EXAMINE), in batches of sequence numbers up to EXISTS, checking the deadline before each batch. Never
+        // fetches the messages themselves.
+        if ($deadline->remaining() < self::DEADLINE_MARGIN_SEC) {
+            $status = $this->statusOf(self::encodeName($folder), ['MESSAGES']);
+            if ($status === null) {
+                throw MailException::folderNotFound($folder);
+            }
+
+            return new FolderUsage($folder, $status['MESSAGES'] ?? 0, null);
+        }
+        $this->selected = null; // a fresh EXAMINE, so EXISTS is current
+        $this->open($folder, false);
+        $messages = $this->selected['exists'] ?? 0;
+        $bytes = 0;
+        for ($first = 1; $first <= $messages; $first += self::USAGE_BATCH) {
+            if ($deadline->remaining() < self::DEADLINE_MARGIN_SEC) {
+                return new FolderUsage($folder, $messages, null);
+            }
+            $last = min($messages, $first + self::USAGE_BATCH - 1);
+            foreach ($this->command('FETCH', [$first . ':' . $last, '(RFC822.SIZE)']) as $tokens) {
+                // * <seq> FETCH (RFC822.SIZE <n>)
+                $isFetch = count($tokens) >= 3 && is_string($tokens[1]) && strtoupper($tokens[1]) === 'FETCH';
+                if ($isFetch && is_array($tokens[2])) {
+                    $size = ResponseParser::pairs($tokens[2])['RFC822.SIZE'] ?? null;
+                    $bytes += is_string($size) && ctype_digit($size) ? (int) $size : 0;
+                }
+            }
+        }
+
+        return new FolderUsage($folder, $messages, $bytes);
+    }
+
+    public function quota(): ?Quota
+    {
+        if (!$this->hasCapability('QUOTA')) {
+            return null;
+        }
+        try {
+            $responses = $this->command('GETQUOTAROOT', ['INBOX']);
+        } catch (MailException $e) {
+            if ($e->getCode() === MailException::UNAVAILABLE) {
+                throw $e;
+            }
+
+            return null; // a NO here only means there is no quota to report
+        }
+
+        return self::storageQuota($responses);
+    }
+
+    /**
+     * The STORAGE resource of the QUOTA responses to GETQUOTAROOT (RFC 9208), or null when there is none or it
+     * has no limit. Public for the unit tests: none of the test servers reports a quota.
+     *
+     * @param list<list<mixed>> $responses parsed untagged responses
+     */
+    public static function storageQuota(array $responses): ?Quota
+    {
+        foreach ($responses as $tokens) {
+            // * QUOTA <root> (STORAGE <used KiB> <limit KiB> [MESSAGE <used> <limit>] ...)
+            if (count($tokens) < 3 || !is_string($tokens[0]) || strtoupper($tokens[0]) !== 'QUOTA') {
+                continue;
+            }
+            $resources = is_array($tokens[2]) ? array_values($tokens[2]) : [];
+            for ($i = 0; $i + 2 < count($resources); $i += 3) {
+                [$name, $used, $limit] = [$resources[$i], $resources[$i + 1], $resources[$i + 2]];
+                $isStorage = is_string($name) && strtoupper($name) === 'STORAGE'
+                    && is_string($used) && ctype_digit($used) && is_string($limit) && ctype_digit($limit);
+                if ($isStorage && (int) $limit > 0) {
+                    return new Quota(is_string($tokens[1]) ? $tokens[1] : '', (int) $used * 1024, (int) $limit * 1024);
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function move(string $folder, int $uidValidity, UidSet $uids, string $toFolder): int
     {
         $destination = self::encodeName($toFolder);
@@ -469,7 +567,12 @@ final class ImapMailbox implements Mailbox
         if (!is_array($result) || !is_int($result['uidvalidity'] ?? null)) {
             throw MailException::folderNotFound($folder);
         }
-        $this->selected = ['name' => $raw, 'writable' => $writable, 'uidValidity' => $result['uidvalidity']];
+        $this->selected = [
+            'name' => $raw,
+            'writable' => $writable,
+            'uidValidity' => $result['uidvalidity'],
+            'exists' => is_int($result['exists'] ?? null) ? $result['exists'] : 0,
+        ];
 
         return $result['uidvalidity'];
     }
